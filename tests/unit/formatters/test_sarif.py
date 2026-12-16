@@ -137,3 +137,46 @@ class SarifFormatterTests(testtools.TestCase):
                 self.tmp_fname,
                 physicalLocation["artifactLocation"]["uri"],
             )
+
+    def _sql_issue(self, confidence):
+        sql_issue = issue.Issue(
+            severity=bandit.MEDIUM,
+            cwe=issue.Cwe.SQL_INJECTION,
+            confidence=confidence,
+            text="Possible SQL injection vector through string-based "
+            "query construction.",
+            test_id="B608",
+        )
+        sql_issue.fname = self.tmp_fname
+        sql_issue.lineno = self.context["lineno"]
+        sql_issue.linerange = self.context["linerange"]
+        sql_issue.code = self.context["code"]
+        sql_issue.test = "hardcoded_sql_expressions"
+        return sql_issue
+
+    def _rules_for_results(self, results):
+        with mock.patch(
+            "bandit.core.manager.BanditManager.get_issue_list",
+            return_value=results,
+        ):
+            with open(self.tmp_fname, "w") as tmp_file:
+                sarif.report(self.manager, tmp_file, bandit.LOW, bandit.LOW)
+
+        with open(self.tmp_fname) as f:
+            data = json.loads(f.read())
+            return data["runs"][0]["tool"]["driver"]["rules"]
+
+    def test_rule_precision_is_independent_of_result_order(self):
+        low_confidence = self._sql_issue(bandit.LOW)
+        medium_confidence = self._sql_issue(bandit.MEDIUM)
+
+        low_first = self._rules_for_results(
+            [low_confidence, medium_confidence]
+        )
+        medium_first = self._rules_for_results(
+            [medium_confidence, low_confidence]
+        )
+
+        self.assertEqual(low_first, medium_first)
+        self.assertEqual("B608", low_first[0]["id"])
+        self.assertNotIn("precision", low_first[0]["properties"])

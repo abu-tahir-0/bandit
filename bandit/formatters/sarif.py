@@ -231,18 +231,28 @@ def add_results(issues, run):
 
     rules = {}
     rule_indices = {}
+    rule_confidences = {}
     for issue in issues:
-        result = create_result(issue, rules, rule_indices)
+        result = create_result(issue, rules, rule_indices, rule_confidences)
         run.results.append(result)
+
+    # Precision is a property of the rule, so only report it when every
+    # result of the rule agrees on the confidence.
+    for rule_id, rule in rules.items():
+        confidences = rule_confidences[rule_id]
+        if len(confidences) == 1:
+            rule.properties["precision"] = next(iter(confidences)).lower()
 
     if len(rules) > 0:
         run.tool.driver.rules = list(rules.values())
 
 
-def create_result(issue, rules, rule_indices):
+def create_result(issue, rules, rule_indices, rule_confidences):
     issue_dict = issue.as_dict()
 
-    rule, rule_index = create_or_find_rule(issue_dict, rules, rule_indices)
+    rule, rule_index = create_or_find_rule(
+        issue_dict, rules, rule_indices, rule_confidences
+    )
 
     physical_location = om.PhysicalLocation(
         artifact_location=om.ArtifactLocation(
@@ -339,8 +349,12 @@ def parse_code(code):
     return first_line_number, snippet_lines
 
 
-def create_or_find_rule(issue_dict, rules, rule_indices):
+def create_or_find_rule(issue_dict, rules, rule_indices, rule_confidences):
     rule_id = issue_dict["test_id"]
+    rule_confidences.setdefault(rule_id, set()).add(
+        issue_dict["issue_confidence"]
+    )
+
     if rule_id in rules:
         return rules[rule_id], rule_indices[rule_id]
 
@@ -353,7 +367,6 @@ def create_or_find_rule(issue_dict, rules, rule_indices):
                 "security",
                 f"external/cwe/cwe-{issue_dict['issue_cwe'].get('id')}",
             ],
-            "precision": issue_dict["issue_confidence"].lower(),
         },
     )
 
