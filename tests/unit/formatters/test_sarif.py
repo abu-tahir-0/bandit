@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 import collections
 import json
+import linecache
+import os
 import tempfile
 from unittest import mock
 
@@ -137,3 +139,100 @@ class SarifFormatterTests(testtools.TestCase):
                 self.tmp_fname,
                 physicalLocation["artifactLocation"]["uri"],
             )
+
+
+class SarifContextRegionTests(testtools.TestCase):
+    source = (
+        "import socket\n"
+        "\n"
+        "s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)\n"
+        "s.bind(('0.0.0.0', 31137))\n"
+        "s.bind(('192.168.0.1', 8080))\n"
+        "s.close()\n"
+    )
+
+    def setUp(self):
+        super().setUp()
+        self.manager = manager.BanditManager(config.BanditConfig(), "file")
+        self.manager.metrics = metrics.Metrics()
+        for key in ["_totals", "binding.py"]:
+            self.manager.metrics.data[key] = {"loc": 6, "nosec": 0}
+            for criteria, default in constants.CRITERIA:
+                for rank in constants.RANKING:
+                    self.manager.metrics.data[key][f"{criteria}.{rank}"] = 0
+        self.manager.files_list = ["binding.py"]
+        self.manager.scores = [
+            {
+                "SEVERITY": [0] * len(constants.RANKING),
+                "CONFIDENCE": [0] * len(constants.RANKING),
+            }
+        ]
+
+        (tmp_fd, self.source_fname) = tempfile.mkstemp(suffix=".py")
+        os.close(tmp_fd)
+        with open(self.source_fname, "w") as f:
+            f.write(self.source)
+        self.addCleanup(os.remove, self.source_fname)
+        self.addCleanup(linecache.clearcache)
+
+    def _get_context_region(self, linerange, lines):
+        test_issue = issue.Issue(
+            severity=bandit.MEDIUM,
+            cwe=issue.Cwe.MULTIPLE_BINDS,
+            confidence=bandit.MEDIUM,
+            text="Possible binding to all interfaces.",
+            test_id="B104",
+        )
+        test_issue.fname = self.source_fname
+        test_issue.lineno = 4
+        test_issue.linerange = linerange
+        test_issue.col_offset = 8
+        test_issue.end_col_offset = 17
+        test_issue.test = "hardcoded_bind_all_interfaces"
+        self.manager.results = [test_issue]
+
+        (out_fd, out_fname) = tempfile.mkstemp()
+        os.close(out_fd)
+        self.addCleanup(os.remove, out_fname)
+        with open(out_fname, "w") as out_file:
+            sarif.report(
+                self.manager, out_file, bandit.LOW, bandit.LOW, lines=lines
+            )
+
+        with open(out_fname) as f:
+            data = json.load(f)
+        physical_location = data["runs"][0]["results"][0]["locations"][0][
+            "physicalLocation"
+        ]
+        return physical_location["contextRegion"]
+
+    def test_context_region_shrinks_to_one_line(self):
+        context_region = self._get_context_region([4], lines=1)
+        self.assertEqual(4, context_region["startLine"])
+        self.assertEqual(4, context_region["endLine"])
+        self.assertEqual(
+            "s.bind(('0.0.0.0', 31137))\n",
+            context_region["snippet"]["text"],
+        )
+
+    def test_context_region_grows_to_five_lines(self):
+        context_region = self._get_context_region([4], lines=5)
+        self.assertEqual(2, context_region["startLine"])
+        self.assertEqual(6, context_region["endLine"])
+        self.assertEqual(
+            "\n"
+            "s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)\n"
+            "s.bind(('0.0.0.0', 31137))\n"
+            "s.bind(('192.168.0.1', 8080))\n"
+            "s.close()\n",
+            context_region["snippet"]["text"],
+        )
+
+    def test_context_region_covers_multi_row_issue(self):
+        context_region = self._get_context_region([4, 5], lines=1)
+        self.assertEqual(4, context_region["startLine"])
+        self.assertEqual(5, context_region["endLine"])
+        self.assertEqual(
+            "s.bind(('0.0.0.0', 31137))\n" "s.bind(('192.168.0.1', 8080))\n",
+            context_region["snippet"]["text"],
+        )

@@ -187,7 +187,7 @@ def report(manager, fileobj, sev_level, conf_level, lines=-1):
 
     issues = manager.get_issue_list(sev_level=sev_level, conf_level=conf_level)
 
-    add_results(issues, run)
+    add_results(issues, run, lines)
 
     serializedLog = to_json(log)
 
@@ -225,22 +225,22 @@ def add_skipped_file_notifications(skips, invocation):
         invocation.tool_configuration_notifications.append(notification)
 
 
-def add_results(issues, run):
+def add_results(issues, run, lines=-1):
     if run.results is None:
         run.results = []
 
     rules = {}
     rule_indices = {}
     for issue in issues:
-        result = create_result(issue, rules, rule_indices)
+        result = create_result(issue, rules, rule_indices, lines)
         run.results.append(result)
 
     if len(rules) > 0:
         run.tool.driver.rules = list(rules.values())
 
 
-def create_result(issue, rules, rule_indices):
-    issue_dict = issue.as_dict()
+def create_result(issue, rules, rule_indices, lines=-1):
+    issue_dict = issue.as_dict(max_lines=lines)
 
     rule, rule_index = create_or_find_rule(issue_dict, rules, rule_indices)
 
