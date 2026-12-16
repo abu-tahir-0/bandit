@@ -26,7 +26,7 @@ def snmp_insecure_version_check(context):
            Severity: Medium Confidence: High
            CWE: CWE-319 (https://cwe.mitre.org/data/definitions/319.html)
            Location: examples/snmp.py:4:4
-           More Info: https://bandit.readthedocs.io/en/latest/plugins/b508_snmp_insecure_version_check.html
+           More Info: https://bandit.readthedocs.io/en/latest/plugins/b508_snmp_insecure_version.html
         3   # SHOULD FAIL
         4   a = CommunityData('public', mpModel=0)
         5   # SHOULD FAIL
@@ -81,7 +81,7 @@ def snmp_crypto_check(context):
         >> Issue: [B509:snmp_crypto_check] You should not use SNMPv3 without encryption. noAuthNoPriv & authNoPriv is insecure
            Severity: Medium CWE: CWE-319 (https://cwe.mitre.org/data/definitions/319.html) Confidence: High
            Location: examples/snmp.py:6:11
-           More Info: https://bandit.readthedocs.io/en/latest/plugins/b509_snmp_crypto_check.html
+           More Info: https://bandit.readthedocs.io/en/latest/plugins/b509_snmp_weak_cryptography.html
         5   # SHOULD FAIL
         6   insecure = UsmUserData("securityName")
         7   # SHOULD FAIL
